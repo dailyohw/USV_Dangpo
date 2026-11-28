@@ -1,0 +1,179 @@
+<?xml version="1.0"?>
+<!--
+  Dangpo USV (시판 2 m PE 보트 + 출력 지붕/마스트, 아웃리거, T200 x2)
+  Source: Fusion "dangpo_sim v1" (2026-11-28) STL + mass budget (docs/MODEL_NOTES.md)
+
+  Frames: base_link = boat centre of mass (CAD (0.6507, 0, 0.1962)), axes +X bow, +Y port(좌현), +Z up.
+          cad_origin = Fusion origin (stern-bottom-centre, hull outer bottom); all CAD coordinates below are in this frame.
+
+  Args
+    namespace      model / topic namespace                       (dangpo)
+    gazebo         add Gazebo(Harmonic)+VRX plugins & sensors    (true)
+    mesh_prefix    URI prefix for meshes. RViz: package://... ; Gazebo launch passes file://<share>/meshes
+    cam_width/cam_height/cam_rate   camera images (spec 1920x1080; lower it if the sim is slow)
+    light_r/g/b    RGB lamp colour 0..1 (16-colour lamp -> pick one), light_beam_deg full beam angle
+    wavefield_topic  VRX wave topic
+-->
+<robot name="dangpo" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="namespace" default="dangpo"/>
+  <xacro:arg name="gazebo" default="true"/>
+  <xacro:arg name="mesh_prefix" default="package://dangpo_description/meshes"/>
+  <xacro:arg name="cam_width" default="1920"/>
+  <xacro:arg name="cam_height" default="1080"/>
+  <xacro:arg name="cam_rate" default="15"/>
+  <xacro:arg name="light_r" default="1.0"/>
+  <xacro:arg name="light_g" default="1.0"/>
+  <xacro:arg name="light_b" default="1.0"/>
+  <xacro:arg name="light_beam_deg" default="60"/>
+  <xacro:arg name="wavefield_topic" default="/vrx/wavefield/parameters"/>
+
+  <xacro:property name="ns" value="$(arg namespace)"/>
+  <xacro:property name="mp" value="$(arg mesh_prefix)"/>
+  <xacro:property name="use_gz" value="$(arg gazebo)"/>
+
+  <xacro:include filename="$(find dangpo_description)/urdf/dangpo_inertials.xacro"/>
+  <xacro:include filename="$(find dangpo_description)/urdf/dangpo_collision.xacro"/>
+  <xacro:include filename="$(find dangpo_description)/urdf/dangpo_sensors.xacro"/>
+  <xacro:include filename="$(find dangpo_description)/urdf/dangpo_gazebo.xacro"/>
+  <xacro:include filename="$(find dangpo_description)/urdf/dangpo_buoyancy.xacro"/>
+
+  <!-- ===== materials ===== -->
+  <material name="pe_blue"><color rgba="0.05 0.25 0.85 1"/></material>
+  <material name="petg_white"><color rgba="0.92 0.92 0.90 1"/></material>
+  <material name="petg_grey"><color rgba="0.55 0.57 0.60 1"/></material>
+  <material name="black"><color rgba="0.08 0.08 0.08 1"/></material>
+  <material name="battery_green"><color rgba="0.15 0.45 0.20 1"/></material>
+  <material name="pvc_white"><color rgba="0.97 0.97 0.97 1"/></material>
+  <material name="steel"><color rgba="0.70 0.70 0.72 1"/></material>
+  <material name="ctrl_orange"><color rgba="0.95 0.55 0.10 1"/></material>
+  <material name="t200_dark"><color rgba="0.12 0.12 0.14 1"/></material>
+
+  <!-- helper: a rigid part fixed to cad_origin with identity frame (mesh already in CAD coords) -->
+  <xacro:macro name="part" params="name mesh material *collision">
+    <link name="${name}">
+      <visual><geometry><mesh filename="${mp}/${mesh}.stl"/></geometry><material name="${material}"/></visual>
+      <xacro:insert_block name="collision"/>
+      <xacro:call macro="inertial_${name}"/>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="cad_origin"/><child link="${name}"/><origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- ===== base_link = centre of mass of the rigid boat (all lumped parts) =====
+       VRX SimpleHydrodynamics / PolyhedraBuoyancyDrag apply wrenches and read velocities at the link ORIGIN,
+       so the origin must sit on the CoM, otherwise heave damping feeds pitch and the boat goes unstable.
+       cad_origin = Fusion origin (stern-bottom-centre of hull); every part is placed in that frame. -->
+  <xacro:property name="cog_x" value="0.6507"/>
+  <xacro:property name="cog_z" value="0.1962"/>
+  <link name="base_link"/>
+  <joint name="cad_origin_joint" type="fixed">
+    <parent link="base_link"/><child link="cad_origin"/><origin xyz="${-cog_x} 0 ${-cog_z}" rpy="0 0 0"/>
+  </joint>
+  <!-- purchased PE hull (20.0 kg, see notes) -->
+  <link name="cad_origin">
+    <visual><geometry><mesh filename="${mp}/hull.stl"/></geometry><material name="pe_blue"/></visual>
+    <xacro:hull_collision/>
+    <xacro:inertial_hull_link/>
+  </link>
+
+  <!-- battery 12 V 100 Ah LiFePO4 11 kg + 4 printed corner stops -->
+  <xacro:part name="battery_link" mesh="battery" material="battery_green">
+    <collision><origin xyz="0.365 0 0.138"/><geometry><box size="0.17 0.33 0.23"/></geometry></collision>
+  </xacro:part>
+
+  <!-- control box (red rectangle, fore compartment floor z=0.042): Jetson Orin Nano, 2x ESC, DC-DC, fuses, IMU, harness. 3.0 kg (assumed) -->
+  <link name="ctrl_box_link">
+    <visual><origin xyz="0.9745 0 0.117"/><geometry><box size="0.183 0.346 0.150"/></geometry><material name="ctrl_orange"/></visual>
+    <collision><origin xyz="0.9745 0 0.117"/><geometry><box size="0.183 0.346 0.150"/></geometry></collision>
+    <xacro:inertial_ctrl_box_link/>
+  </link>
+  <joint name="ctrl_box_link_joint" type="fixed">
+    <parent link="cad_origin"/><child link="ctrl_box_link"/><origin xyz="0 0 0"/>
+  </joint>
+
+  <!-- T200 bodies + printed brackets -->
+  <xacro:part name="t200_port_link" mesh="t200_port" material="t200_dark">
+    <collision><origin xyz="0.1267 0.18 -0.06" rpy="0 ${pi/2} 0"/><geometry><cylinder radius="0.0487" length="0.1134"/></geometry></collision>
+  </xacro:part>
+  <xacro:part name="t200_stbd_link" mesh="t200_stbd" material="t200_dark">
+    <collision><origin xyz="0.1267 -0.18 -0.06" rpy="0 ${pi/2} 0"/><geometry><cylinder radius="0.0487" length="0.1134"/></geometry></collision>
+  </xacro:part>
+
+  <!-- propellers (visual disc only; spun by gz Thruster). axis +X: positive thrust pushes the boat forward -->
+  <xacro:macro name="prop" params="side y">
+    <link name="prop_${side}_link">
+      <visual><origin rpy="0 ${pi/2} 0"/><geometry><cylinder radius="0.0381" length="0.008"/></geometry><material name="black"/></visual>
+      <inertial><mass value="0.02"/><inertia ixx="1.45e-5" iyy="7.4e-6" izz="7.4e-6" ixy="0" ixz="0" iyz="0"/></inertial>
+    </link>
+    <joint name="prop_${side}_joint" type="continuous">
+      <parent link="t200_${side}_link"/><child link="prop_${side}_link"/>
+      <origin xyz="0.115 ${y} -0.060" rpy="0 0 0"/><axis xyz="1 0 0"/>
+      <dynamics damping="0.0001"/><limit effort="100" velocity="400"/>
+    </joint>
+  </xacro:macro>
+  <xacro:prop side="port" y="0.18"/>
+  <xacro:prop side="stbd" y="-0.18"/>
+
+  <!-- work hatches (stern x2, mast seat x2) -->
+  <link name="hatches_link">
+    <visual><geometry><mesh filename="${mp}/hatches.stl"/></geometry><material name="petg_white"/></visual>
+    <xacro:inertial_hatches_link/>
+  </link>
+  <joint name="hatches_link_joint" type="fixed"><parent link="cad_origin"/><child link="hatches_link"/><origin xyz="0 0 0"/></joint>
+
+  <!-- outrigger: rod through hull walls, two inflatable PVC floats (air-filled, 0.95 kg each) -->
+  <xacro:part name="outrigger_rod_link" mesh="outrigger_rod" material="steel">
+    <collision><origin xyz="0.527 0 0.25" rpy="${pi/2} 0 0"/><geometry><cylinder radius="0.01625" length="1.29"/></geometry></collision>
+  </xacro:part>
+  <link name="float_port_link">
+    <visual><geometry><mesh filename="${mp}/float_port.stl"/></geometry><material name="pvc_white"/></visual>
+    <collision><origin xyz="0.527 0.80 0.229" rpy="0 ${pi/2} 0"/><geometry><cylinder radius="0.11" length="1.03"/></geometry></collision>
+    <xacro:inertial_float_port_link/>
+  </link>
+  <joint name="float_port_joint" type="fixed"><parent link="outrigger_rod_link"/><child link="float_port_link"/><origin xyz="0 0 0"/></joint>
+  <link name="float_stbd_link">
+    <visual><geometry><mesh filename="${mp}/float_stbd.stl"/></geometry><material name="pvc_white"/></visual>
+    <collision><origin xyz="0.527 -0.80 0.229" rpy="0 ${pi/2} 0"/><geometry><cylinder radius="0.11" length="1.03"/></geometry></collision>
+    <xacro:inertial_float_stbd_link/>
+  </link>
+  <joint name="float_stbd_joint" type="fixed"><parent link="outrigger_rod_link"/><child link="float_stbd_link"/><origin xyz="0 0 0"/></joint>
+
+  <!-- printed roof (PETG shell 3 mm, 7.7 kg) -->
+  <xacro:part name="roof_link" mesh="roof" material="petg_white">
+    <collision><origin xyz="0.90 0 0.372"/><geometry><box size="1.60 0.90 0.06"/></geometry></collision>
+  </xacro:part>
+
+  <!-- sensor mast: mount pedestal + backing bars + lower mast + head (+rear cover). camera housings are on the camera links -->
+  <xacro:part name="mast_link" mesh="mast" material="petg_grey">
+    <collision><origin xyz="0.715 0 0.60"/><geometry><box size="0.09 0.065 0.60"/></geometry></collision>
+  </xacro:part>
+
+  <!-- 10 W RGB LED flood light on mast head (pitched 6 deg down). Lamp + U bracket 0.28 kg (assumed) -->
+  <link name="mast_light_link">
+    <visual><geometry><mesh filename="${mp}/mast_light.stl"/></geometry><material name="steel"/></visual>
+    <visual name="lens_glow">
+      <origin xyz="0.8040 0 0.9499" rpy="0 ${pi/2 + 0.1047} 0"/>
+      <geometry><cylinder radius="0.0265" length="0.002"/></geometry>
+      <material name="lens"><color rgba="$(arg light_r) $(arg light_g) $(arg light_b) 1"/></material>
+    </visual>
+    <xacro:inertial_mast_light_link/>
+  </link>
+  <joint name="mast_light_joint" type="fixed"><parent link="mast_link"/><child link="mast_light_link"/><origin xyz="0 0 0"/></joint>
+  <!-- optical frame of the lamp: +X = beam axis -->
+  <link name="mast_light_optical"/>
+  <joint name="mast_light_optical_joint" type="fixed">
+    <parent link="mast_light_link"/><child link="mast_light_optical"/>
+    <origin xyz="0.8048 0 0.9498" rpy="0 0.10472 0"/>
+  </joint>
+
+  <!-- ===== sensors (cameras x4, IMU, GNSS) ===== -->
+  <xacro:dangpo_sensors/>
+
+  <!-- ===== Gazebo / VRX ===== -->
+  <xacro:if value="${use_gz}">
+    <xacro:dangpo_gazebo/>
+    <xacro:dangpo_buoyancy link="base_link" ox="${-cog_x}" oz="${-cog_z}" wavefield_topic="$(arg wavefield_topic)"/>
+  </xacro:if>
+</robot>

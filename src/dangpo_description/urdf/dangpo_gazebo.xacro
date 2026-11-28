@@ -1,0 +1,108 @@
+<?xml version="1.0"?>
+<!--
+  Gazebo Harmonic (gz-sim 8) + VRX plugins for Dangpo.
+  Requires VRX plugin libraries on GZ_SIM_SYSTEM_PLUGIN_PATH (libSimpleHydrodynamics.so, libPolyhedraBuoyancyDrag.so),
+  i.e. run inside the VRX workspace / docker.
+
+  NOTE: in Gazebo every fixed-joint child (battery, roof, mast, floats ...) is lumped into base_link.
+        base_link (origin = CoM of the lumped parts) then carries 49.3 kg; sensor/lamp/prop links (0.6 kg) stay separate.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="dangpo_gazebo">
+
+    <!-- T200 @ 12 V (Blue Robotics): FWD 3.71 kgf = 36.4 N, REV 2.92 kgf = 28.6 N, 3075 rpm, prop D 76.2 mm
+         Ct = 36.4 / (1000 * (3075*2pi/60)^2 * 0.0762^4) = 0.0104.  Command = thrust [N]. -->
+    <xacro:macro name="t200" params="side joint">
+      <gazebo>
+        <plugin filename="gz-sim-thruster-system" name="gz::sim::systems::Thruster">
+          <namespace>${ns}</namespace>
+          <joint_name>${joint}</joint_name>
+          <topic>thrusters/${side}/thrust</topic>
+          <thrust_coefficient>0.0104</thrust_coefficient>
+          <fluid_density>1000</fluid_density>
+          <propeller_diameter>0.0762</propeller_diameter>
+          <velocity_control>true</velocity_control>
+          <max_thrust_cmd>36.4</max_thrust_cmd>
+          <min_thrust_cmd>-28.6</min_thrust_cmd>
+        </plugin>
+      </gazebo>
+    </xacro:macro>
+    <xacro:t200 side="left"  joint="prop_port_joint"/>
+    <xacro:t200 side="right" joint="prop_stbd_joint"/>
+
+    <!-- Damping (VRX SimpleHydrodynamics). Estimated, tune against real runs:
+         surge: 72.8 N total thrust -> ~1.8 m/s top speed  (xU*u + xUU*u^2)
+         heave/roll/pitch: 30 % of critical, from hydrostatics k_heave 10.7 kN/m, k_roll 392 N.m/rad, k_pitch 1928 N.m/rad
+         yaw: 13 N.m differential-thrust moment -> ~1 rad/s max yaw rate -->
+    <gazebo>
+      <plugin filename="libSimpleHydrodynamics.so" name="vrx::SimpleHydrodynamics">
+        <link_name>base_link</link_name>
+        <xDotU>5.0</xDotU>
+        <yDotV>25.0</yDotV>
+        <zDotW>0.0</zDotW>
+        <kDotP>0.0</kDotP>
+        <mDotQ>0.0</mDotQ>
+        <nDotR>2.0</nDotR>
+        <xU>8.0</xU>    <xUU>18.0</xUU>
+        <yV>30.0</yV>   <yVV>60.0</yVV>
+        <zW>536.0</zW>  <zWW>0.0</zWW>
+        <kP>31.0</kP>   <kPP>20.0</kPP>
+        <mQ>110.0</mQ>  <mQQ>60.0</mQQ>
+        <nR>5.0</nR>    <nRR>7.0</nRR>
+      </plugin>
+    </gazebo>
+
+    <!-- 12 V 100 Ah LiFePO4 (linear OCV model: 13.4 V full -> 12.0 V empty). constant load = Jetson 15 W + 4 cams 10 W + lamp 10 W + misc 7 W.
+         Thruster current is NOT drained by gz; account for it in your PWM/battery node (T200 @12 V full = 17 A each). -->
+    <gazebo reference="base_link">
+      <battery name="main_battery"><voltage>12.8</voltage></battery>
+    </gazebo>
+    <gazebo>
+      <plugin filename="gz-sim-linearbatteryplugin-system" name="gz::sim::systems::LinearBatteryPlugin">
+        <battery_name>main_battery</battery_name>
+        <voltage>13.4</voltage>
+        <open_circuit_voltage_constant_coef>13.4</open_circuit_voltage_constant_coef>
+        <open_circuit_voltage_linear_coef>-1.4</open_circuit_voltage_linear_coef>
+        <initial_charge>100.0</initial_charge>
+        <capacity>100.0</capacity>
+        <resistance>0.01</resistance>
+        <smooth_current_tau>1.0</smooth_current_tau>
+        <power_load>42.0</power_load>
+        <start_on_motion>false</start_on_motion>
+      </plugin>
+    </gazebo>
+
+    <!-- 10 W RGB LED flood lamp (DC 12 V, 16 colours). Colour via args light_r/g/b. Beam angle not given by seller:
+         default 60 deg full (flood). >42 deg starts to light the bow/roof (see 마스트-조명 doc). -->
+    <xacro:property name="beam" value="${radians($(arg light_beam_deg))}"/>
+    <gazebo reference="mast_light_link">
+      <light name="mast_light" type="spot">
+        <pose>0.8048 0 0.9498 0 0.10472 0</pose>
+        <cast_shadows>false</cast_shadows>
+        <diffuse>$(arg light_r) $(arg light_g) $(arg light_b) 1</diffuse>
+        <specular>${0.3*$(arg light_r)} ${0.3*$(arg light_g)} ${0.3*$(arg light_b)} 1</specular>
+        <intensity>1.0</intensity>
+        <direction>1 0 0</direction>
+        <attenuation><range>25</range><constant>0.3</constant><linear>0.05</linear><quadratic>0.01</quadratic></attenuation>
+        <spot><inner_angle>${0.6*beam/2}</inner_angle><outer_angle>${beam/2}</outer_angle><falloff>1.0</falloff></spot>
+      </light>
+    </gazebo>
+    <gazebo reference="mast_light_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+    <!-- joint states (props) and ground-truth odometry -->
+    <gazebo>
+      <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+        <topic>/${ns}/joint_states</topic>
+      </plugin>
+      <plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
+        <odom_frame>odom</odom_frame>
+        <robot_base_frame>base_link</robot_base_frame>
+        <odom_topic>/${ns}/odom</odom_topic>
+        <tf_topic>/${ns}/odom/tf</tf_topic>
+        <dimensions>3</dimensions>
+        <odom_publish_frequency>50</odom_publish_frequency>
+      </plugin>
+    </gazebo>
+
+  </xacro:macro>
+</robot>

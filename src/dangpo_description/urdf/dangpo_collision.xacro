@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!-- AUTO-GENERATED coarse hull collision (contact only; buoyancy is separate) -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="hull_collision">
+    <collision name="hull_col_0"><origin xyz="0.1100 0.0000 0.1600"/><geometry><box size="0.2500 0.8740 0.3200"/></geometry></collision>
+    <collision name="hull_col_1"><origin xyz="0.3600 0.0000 0.1600"/><geometry><box size="0.2500 0.8924 0.3200"/></geometry></collision>
+    <collision name="hull_col_2"><origin xyz="0.6100 0.0000 0.1600"/><geometry><box size="0.2500 0.8924 0.3200"/></geometry></collision>
+    <collision name="hull_col_3"><origin xyz="0.8600 0.0000 0.1598"/><geometry><box size="0.2500 0.8924 0.3204"/></geometry></collision>
+    <collision name="hull_col_4"><origin xyz="1.1100 0.0000 0.1595"/><geometry><box size="0.2500 0.8372 0.3209"/></geometry></collision>
+    <collision name="hull_col_5"><origin xyz="1.3600 0.0000 0.1675"/><geometry><box size="0.2500 0.7084 0.3051"/></geometry></collision>
+    <collision name="hull_col_6"><origin xyz="1.6100 0.0000 0.1905"/><geometry><box size="0.2500 0.5060 0.2590"/></geometry></collision>
+    <collision name="hull_col_7"><origin xyz="1.8350 0.0000 0.2360"/><geometry><box size="0.2000 0.2116 0.1680"/></geometry></collision>
+  </xacro:macro>
+</robot>

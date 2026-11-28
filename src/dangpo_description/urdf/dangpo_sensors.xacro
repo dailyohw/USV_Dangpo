@@ -1,0 +1,108 @@
+<?xml version="1.0"?>
+<!--
+  Dangpo sensors.  Camera poses = lens front centre from Fusion (Dangpo 센서마스트 2026-11-28).
+    front stereo (B = 250 mm): (0.772, +-0.125, 0.8503), pitched 5 deg down, HFOV 90 deg, global shutter, HW sync
+    side   (port / stbd)     : (0.695, +-0.152, 0.8505), yaw +-90, pitched 10 deg down, HFOV 120 deg, HDR
+    Housing 30x30x~50 mm IP67 GMSL2 class, 45 g each.
+  Each camera has <name>_link (+X = view axis, REP-103) and <name>_optical_frame (+Z = view axis, REP-103 optical).
+  Fixed joints of sensor links are preserved in Gazebo so they are not lumped into base_link.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:macro name="preserve" params="joint">
+    <gazebo reference="${joint}"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+  </xacro:macro>
+
+  <xacro:macro name="dangpo_camera" params="name xyz rpy hfov">
+    <link name="${name}_link">
+      <visual><geometry><mesh filename="${mp}/${name}.stl"/></geometry><material name="black"/></visual>
+      <collision><origin xyz="-0.0225 0 0"/><geometry><box size="0.05 0.03 0.03"/></geometry></collision>
+      <inertial><origin xyz="-0.0225 0 0"/><mass value="0.045"/>
+        <inertia ixx="6.75e-6" iyy="1.27e-5" izz="1.27e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="mast_link"/><child link="${name}_link"/><origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+    <link name="${name}_optical_frame"/>
+    <joint name="${name}_optical_joint" type="fixed">
+      <parent link="${name}_link"/><child link="${name}_optical_frame"/><origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+    <xacro:if value="${use_gz}">
+      <xacro:preserve joint="${name}_joint"/>
+      <gazebo reference="${name}_link">
+        <sensor type="camera" name="${name}">
+          <always_on>true</always_on>
+          <update_rate>$(arg cam_rate)</update_rate>
+          <topic>/${ns}/sensors/cameras/${name}/image_raw</topic>
+          <gz_frame_id>${name}_optical_frame</gz_frame_id>
+          <camera name="${name}">
+            <camera_info_topic>/${ns}/sensors/cameras/${name}/camera_info</camera_info_topic>
+            <horizontal_fov>${hfov}</horizontal_fov>
+            <image><width>$(arg cam_width)</width><height>$(arg cam_height)</height><format>R8G8B8</format></image>
+            <clip><near>0.05</near><far>300</far></clip>
+            <noise><type>gaussian</type><mean>0.0</mean><stddev>0.007</stddev></noise>
+          </camera>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+  </xacro:macro>
+
+  <xacro:macro name="dangpo_sensors">
+    <xacro:dangpo_camera name="cam_front_port" xyz="0.772 0.125 0.8503"   rpy="0 ${radians(5)} 0"  hfov="${radians(90)}"/>
+    <xacro:dangpo_camera name="cam_front_stbd" xyz="0.772 -0.125 0.8503"  rpy="0 ${radians(5)} 0"  hfov="${radians(90)}"/>
+    <xacro:dangpo_camera name="cam_side_port"  xyz="0.695 0.152 0.8505"   rpy="0 ${radians(10)} ${radians(90)}"  hfov="${radians(120)}"/>
+    <xacro:dangpo_camera name="cam_side_stbd"  xyz="0.695 -0.152 0.8505"  rpy="0 ${radians(10)} ${radians(-90)}" hfov="${radians(120)}"/>
+
+    <!-- IMU inside the control box -->
+    <link name="imu_link">
+      <inertial><mass value="0.01"/><inertia ixx="1e-6" iyy="1e-6" izz="1e-6" ixy="0" ixz="0" iyz="0"/></inertial>
+    </link>
+    <joint name="imu_joint" type="fixed"><parent link="ctrl_box_link"/><child link="imu_link"/><origin xyz="0.9745 0 0.117"/></joint>
+
+    <!-- GNSS antenna on mast head, rear top (x 655~695 area reserved) -->
+    <link name="gnss_link">
+      <visual><origin xyz="0 0 0.01"/><geometry><cylinder radius="0.03" length="0.02"/></geometry><material name="black"/></visual>
+      <inertial><origin xyz="0 0 0.01"/><mass value="0.05"/><inertia ixx="1.3e-5" iyy="1.3e-5" izz="2.3e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+    </link>
+    <joint name="gnss_joint" type="fixed"><parent link="mast_link"/><child link="gnss_link"/><origin xyz="0.675 0 0.885"/></joint>
+
+    <xacro:if value="${use_gz}">
+      <xacro:preserve joint="imu_joint"/>
+      <xacro:preserve joint="gnss_joint"/>
+      <gazebo reference="imu_link">
+        <sensor type="imu" name="imu">
+          <always_on>true</always_on>
+          <update_rate>200</update_rate>
+          <topic>/${ns}/sensors/imu/data</topic>
+          <gz_frame_id>imu_link</gz_frame_id>
+          <imu>
+            <angular_velocity>
+              <x><noise type="gaussian"><mean>0</mean><stddev>0.009</stddev><bias_mean>0.00075</bias_mean><bias_stddev>0.005</bias_stddev></noise></x>
+              <y><noise type="gaussian"><mean>0</mean><stddev>0.009</stddev><bias_mean>0.00075</bias_mean><bias_stddev>0.005</bias_stddev></noise></y>
+              <z><noise type="gaussian"><mean>0</mean><stddev>0.009</stddev><bias_mean>0.00075</bias_mean><bias_stddev>0.005</bias_stddev></noise></z>
+            </angular_velocity>
+            <linear_acceleration>
+              <x><noise type="gaussian"><mean>0</mean><stddev>0.021</stddev><bias_mean>0.05</bias_mean><bias_stddev>0.0075</bias_stddev></noise></x>
+              <y><noise type="gaussian"><mean>0</mean><stddev>0.021</stddev><bias_mean>0.05</bias_mean><bias_stddev>0.0075</bias_stddev></noise></y>
+              <z><noise type="gaussian"><mean>0</mean><stddev>0.021</stddev><bias_mean>0.05</bias_mean><bias_stddev>0.0075</bias_stddev></noise></z>
+            </linear_acceleration>
+          </imu>
+        </sensor>
+      </gazebo>
+      <gazebo reference="gnss_link">
+        <sensor type="navsat" name="gnss">
+          <always_on>true</always_on>
+          <update_rate>10</update_rate>
+          <topic>/${ns}/sensors/gps/navsat</topic>
+          <gz_frame_id>gnss_link</gz_frame_id>
+          <navsat>
+            <position_sensing>
+              <horizontal><noise type="gaussian"><mean>0</mean><stddev>0.5</stddev></noise></horizontal>
+              <vertical><noise type="gaussian"><mean>0</mean><stddev>1.0</stddev></noise></vertical>
+            </position_sensing>
+          </navsat>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+  </xacro:macro>
+</robot>
